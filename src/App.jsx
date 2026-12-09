@@ -6,7 +6,7 @@ import { COOLDOWNS } from './data/routines';
 import AuthScreen from './components/AuthScreen';
 import Home from './components/Home';
 import CalendarView from './components/CalendarView';
-import WeightsView from './components/WeightsView';
+import ProgressView from './components/ProgressView';
 import SettingsView from './components/SettingsView';
 import TabBar from './components/TabBar';
 import ScheduleSheet from './components/ScheduleSheet';
@@ -26,7 +26,7 @@ export default function App() {
 }
 
 function Main({ user }) {
-  const [data, setData] = useState({ sessions: [], scheduled: [], weights: {}, settings: {}, ready: false });
+  const [data, setData] = useState({ sessions: [], scheduled: [], weights: {}, customWorkouts: [], settings: {}, ready: false });
   const [tab, setTab] = useState('home');
   const [setup, setSetup] = useState(null);       // { scheduled? } when choosing a workout
   const [active, setActive] = useState(null);     // running workout config
@@ -100,6 +100,11 @@ function Main({ user }) {
       <WorkoutSetup
         initial={setup.scheduled}
         settings={data.settings}
+        customWorkouts={data.customWorkouts}
+        onSaveCustom={(w, existingId) => (existingId
+          ? store.updateCustomWorkout(user.uid, existingId, w)
+          : store.addCustomWorkout(user.uid, w))}
+        onDeleteCustom={(id) => store.deleteCustomWorkout(user.uid, id)}
         onCancel={() => setSetup(null)}
         onStart={(cfg) => { setSetup(null); setActive({ ...cfg, scheduledId: setup.scheduled?.id || null }); }}
       />
@@ -128,17 +133,18 @@ function Main({ user }) {
         {tab === 'calendar' && (
           <CalendarView
             data={data}
+            customWorkouts={data.customWorkouts}
             onSchedule={(date) => setSchedule({ date })}
             onStartScheduled={startFromSchedule}
             onDeleteScheduled={(id) => store.deleteScheduled(user.uid, id)}
             onDeleteSession={(id) => store.deleteSession(user.uid, id)}
           />
         )}
-        {tab === 'weights' && (
-          <WeightsView
-            weights={data.weights}
-            onSave={(ex, w) => store.saveWeights(user.uid, { [ex]: w }, dateKey(), data.weights)}
-            onRemove={(ex) => store.removeWeight(user.uid, ex)}
+        {tab === 'progress' && (
+          <ProgressView
+            data={data}
+            onSaveWeight={(ex, w) => store.saveWeights(user.uid, { [ex]: w }, dateKey(), data.weights)}
+            onRemoveWeight={(ex) => store.removeWeight(user.uid, ex)}
           />
         )}
         {tab === 'settings' && (
@@ -157,6 +163,7 @@ function Main({ user }) {
         <ScheduleSheet
           date={schedule.date}
           settings={data.settings}
+          customWorkouts={data.customWorkouts}
           onClose={() => setSchedule(null)}
           onSave={async (items) => {
             await Promise.all(items.map((it) => store.addScheduled(user.uid, it)));

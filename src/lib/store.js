@@ -5,7 +5,8 @@
 //   users/{uid}                    { settings: {...} }
 //   users/{uid}/sessions/{id}      finished workouts
 //   users/{uid}/scheduled/{id}     planned workouts
-//   users/{uid}/weights/{exercise} { last, history: [{date, weight}] }
+//   users/{uid}/weights/{exercise} { last, history: [{date, weight}] }  (pounds)
+//   users/{uid}/customWorkouts/{id} { name, group, exercises: [ids] }
 
 import { initializeApp } from 'firebase/app';
 import {
@@ -24,6 +25,7 @@ export const DEFAULT_SETTINGS = {
   sound: true,
   vibrate: true,
   restTarget: 60,
+  unit: 'lb',
 };
 
 const HISTORY_LIMIT = 30;
@@ -68,8 +70,8 @@ function firebaseStore() {
     signOut: () => fbSignOut(auth),
 
     subscribe(uid, onData) {
-      const state = { sessions: [], scheduled: [], weights: {}, settings: DEFAULT_SETTINGS, loaded: 0 };
-      const push = () => onData({ ...state, ready: state.loaded >= 4 });
+      const state = { sessions: [], scheduled: [], weights: {}, customWorkouts: [], settings: DEFAULT_SETTINGS, loaded: 0 };
+      const push = () => onData({ ...state, ready: state.loaded >= 5 });
       const seen = new Set();
       const mark = (k) => { if (!seen.has(k)) { seen.add(k); state.loaded += 1; } };
       const unsubs = [
@@ -90,6 +92,11 @@ function firebaseStore() {
           s.docs.forEach((d) => { w[d.id] = d.data(); });
           state.weights = w;
           mark('w'); push();
+        }),
+        onSnapshot(sub(uid, 'customWorkouts'), (s) => {
+          state.customWorkouts = s.docs.map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+          mark('x'); push();
         }),
       ];
       return () => unsubs.forEach((u) => u());
@@ -112,6 +119,19 @@ function firebaseStore() {
     deleteScheduled: (uid, id) => deleteDoc(doc(db, 'users', uid, 'scheduled', id)),
 
     saveSettings: (uid, settings) => setDoc(userDoc(uid), { settings }, { merge: true }),
+
+    addCustomWorkout(uid, w) {
+      // Return the new id right away; Firestore saves it locally first, even offline.
+      const ref = doc(sub(uid, 'customWorkouts'));
+      setDoc(ref, { ...w, createdAt: serverTimestamp() }).catch((e) => console.error(e));
+      return ref.id;
+    },
+    updateCustomWorkout(uid, id, w) {
+      updateDoc(doc(db, 'users', uid, 'customWorkouts', id), w).catch((e) => console.error(e));
+    },
+    deleteCustomWorkout(uid, id) {
+      deleteDoc(doc(db, 'users', uid, 'customWorkouts', id)).catch((e) => console.error(e));
+    },
   };
 }
 
@@ -136,6 +156,7 @@ function localStore() {
     sessions: d.sessions || [],
     scheduled: d.scheduled || [],
     weights: d.weights || {},
+    customWorkouts: [...(d.customWorkouts || [])].sort((a, b) => (a.name || '').localeCompare(b.name || '')),
     settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}) },
     ready: true,
   });
@@ -210,6 +231,23 @@ function localStore() {
     async saveSettings(uid, settings) {
       const d = read();
       d.settings = { ...(d.settings || {}), ...settings };
+      write(d);
+    },
+    async addCustomWorkout(uid, w) {
+      const d = read();
+      const nid = `c${id()}`;
+      d.customWorkouts = [...(d.customWorkouts || []), { id: nid, ...w }];
+      write(d);
+      return nid;
+    },
+    async updateCustomWorkout(uid, wid, w) {
+      const d = read();
+      d.customWorkouts = (d.customWorkouts || []).map((x) => (x.id === wid ? { ...x, ...w } : x));
+      write(d);
+    },
+    async deleteCustomWorkout(uid, wid) {
+      const d = read();
+      d.customWorkouts = (d.customWorkouts || []).filter((x) => x.id !== wid);
       write(d);
     },
   };

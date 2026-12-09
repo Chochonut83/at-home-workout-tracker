@@ -1,20 +1,24 @@
 import { useState } from 'react';
-import { MUSCLE_GROUPS, WORKOUTS, getWorkout, getGroup } from '../data/workouts';
+import { MUSCLE_GROUPS, allWorkouts, findWorkout, getGroup } from '../data/workouts';
 import { getExercise } from '../data/exercises';
 import { planInfo } from '../data/plan';
 import Stepper from '../components/Stepper';
+import WorkoutBuilder from './WorkoutBuilder';
 
 const MINUTE_CHOICES = [10, 15, 20, 25, 30, 45];
 export const LETTERS = 'ABCDEF';
 
 // Steps: muscle group → one or more workouts → rounds or AMRAP → how many → go.
-export default function WorkoutSetup({ initial, settings, onCancel, onStart }) {
+export default function WorkoutSetup({ initial, settings, customWorkouts = [], onSaveCustom, onDeleteCustom, onCancel, onStart }) {
   const plan = planInfo(settings.planStart);
-  const preset = initial?.workoutId ? getWorkout(initial.workoutId) : null;
+  const presetIds = (initial?.workoutIds || (initial?.workoutId ? [initial.workoutId] : []))
+    .filter((id) => findWorkout(id, customWorkouts));
+  const preset = presetIds.length ? findWorkout(presetIds[0], customWorkouts) : null;
 
   const [group, setGroup] = useState(preset?.group || initial?.group || null);
-  const [filter, setFilter] = useState(preset?.group || initial?.group || 'all');
-  const [picked, setPicked] = useState(preset ? [preset.id] : []);
+  const [filter, setFilter] = useState(presetIds.length > 1 ? 'all' : preset?.group || initial?.group || 'all');
+  const [picked, setPicked] = useState(presetIds);
+  const [builder, setBuilder] = useState(null); // { item } while building or editing
   const [confirmed, setConfirmed] = useState(false);
   const [mode, setMode] = useState(initial?.mode || null);
   const [rounds, setRounds] = useState(initial?.rounds || plan?.rounds || 2);
@@ -22,7 +26,7 @@ export default function WorkoutSetup({ initial, settings, onCancel, onStart }) {
 
   const steps = ['group', 'workout', 'mode', 'amount'];
   const step = !group ? 'group' : !confirmed ? 'workout' : !mode ? 'mode' : 'amount';
-  const workouts = picked.map(getWorkout);
+  const workouts = picked.map((id) => findWorkout(id, customWorkouts)).filter(Boolean);
   const multi = workouts.length > 1;
   const perRound = workouts.reduce((n, w) => n + w.exercises.length, 0);
 
@@ -54,7 +58,35 @@ export default function WorkoutSetup({ initial, settings, onCancel, onStart }) {
     });
   }
 
-  const list = filter === 'all' ? WORKOUTS : WORKOUTS.filter((w) => w.group === filter);
+  const every = allWorkouts(customWorkouts);
+  const list = filter === 'all' ? every : every.filter((w) => w.group === filter);
+
+  async function saveCustom(w) {
+    if (builder.item) {
+      await onSaveCustom(w, builder.item.id);
+    } else {
+      const id = await onSaveCustom(w);
+      if (id) setPicked((p) => (p.includes(id) ? p : [...p, id]));
+      setFilter(w.group);
+    }
+    setBuilder(null);
+  }
+
+  if (builder) {
+    return (
+      <WorkoutBuilder
+        initial={builder.item}
+        defaultGroup={group}
+        onCancel={() => setBuilder(null)}
+        onSave={saveCustom}
+        onDelete={builder.item ? async () => {
+          await onDeleteCustom(builder.item.id);
+          setPicked((p) => p.filter((x) => x !== builder.item.id));
+          setBuilder(null);
+        } : undefined}
+      />
+    );
+  }
   const summary = workouts.length > 0 && (
     <div className="pick-summary" aria-live="polite">
       {workouts.map((w, i) => (
@@ -107,23 +139,34 @@ export default function WorkoutSetup({ initial, settings, onCancel, onStart }) {
             ))}
           </div>
           <div className="stack-sm">
+            <button className="build-card" onClick={() => setBuilder({ item: null })}>
+              <span className="build-plus" aria-hidden="true">+</span>
+              <span>
+                <strong className="h3">Build your own</strong>
+                <span className="muted tiny">Pick exercises from the full list and save it for next time.</span>
+              </span>
+            </button>
             {list.map((w) => {
               const order = picked.indexOf(w.id);
               const g = getGroup(w.group);
               return (
+                <div key={w.id} className="pick-wrap">
                 <button
-                  key={w.id}
                   className={`workout-card pick-card c-${g.color} ${order >= 0 ? 'is-picked' : ''}`}
                   onClick={() => toggle(w.id)}
                   aria-pressed={order >= 0}
                 >
                   <span className="pick-badge" aria-hidden="true">{order >= 0 ? LETTERS[order] : ''}</span>
                   <span className="pick-body">
-                    <span className="pick-group">{g.name}{w.fromPlan ? ', from your plan' : ''}</span>
+                    <span className="pick-group">{g.name}{w.fromPlan ? ', from your plan' : ''}{w.custom ? ', yours' : ''}</span>
                     <strong className="h3">{w.name}</strong>
                     <span className="muted tiny">{w.exercises.map((id) => getExercise(id).name).join(', ')}</span>
                   </span>
                 </button>
+                {w.custom && (
+                  <button className="btn btn--small pick-edit" onClick={() => setBuilder({ item: w })} aria-label={`Edit ${w.name}`}>Edit</button>
+                )}
+                </div>
               );
             })}
           </div>

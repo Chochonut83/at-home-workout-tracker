@@ -133,3 +133,22 @@ export function workoutsFor(groupId) {
 export function getGroup(id) {
   return MUSCLE_GROUPS.find((g) => g.id === id) || MUSCLE_GROUPS[0];
 }
+
+// ---------- custom workouts (built in the app, saved per person) ----------
+
+export function allWorkouts(custom = []) {
+  return [...custom.map((c) => ({ ...c, custom: true })), ...WORKOUTS];
+}
+
+export function findWorkout(id, custom = []) {
+  return custom.find((c) => c.id === id)
+    ? { ...custom.find((c) => c.id === id), custom: true }
+    : getWorkout(id);
+}
+
+// Name shown for a scheduled item (one workout or a combo).
+export function scheduledName(item, custom = []) {
+  const ids = item.workoutIds || (item.workoutId ? [item.workoutId] : []);
+  const names = ids.map((id, i) => findWorkout(id, custom)?.name || item.workoutNames?.[i]).filter(Boolean);
+  return names.length ? names.join(' + ') : getGroup(item.group).name;
+}

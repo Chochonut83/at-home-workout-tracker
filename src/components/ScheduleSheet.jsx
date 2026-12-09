@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { MUSCLE_GROUPS, workoutsFor } from '../data/workouts';
+import { MUSCLE_GROUPS, allWorkouts, findWorkout, getGroup } from '../data/workouts';
 import { planInfo } from '../data/plan';
 import { addDays, dateKey } from '../lib/dates';
+import { LETTERS } from '../workout/WorkoutSetup';
 import Stepper from './Stepper';
 
-export default function ScheduleSheet({ date, settings, onClose, onSave }) {
+// Schedule one workout or a combo (A, then B…) for a day, optionally repeating weekly.
+export default function ScheduleSheet({ date, settings, customWorkouts = [], onClose, onSave }) {
   const plan = planInfo(settings.planStart);
   const [day, setDay] = useState(date);
-  const [group, setGroup] = useState('lower');
-  const [workoutId, setWorkoutId] = useState(workoutsFor('lower')[0].id);
+  const [filter, setFilter] = useState('lower');
+  const [picked, setPicked] = useState([]);
   const [mode, setMode] = useState('later');
   const [rounds, setRounds] = useState(plan?.rounds || 2);
   const [minutes, setMinutes] = useState(20);
@@ -16,17 +18,22 @@ export default function ScheduleSheet({ date, settings, onClose, onSave }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  function pickGroup(id) {
-    setGroup(id);
-    setWorkoutId(workoutsFor(id)[0].id);
-  }
+  const every = allWorkouts(customWorkouts);
+  const list = filter === 'all' ? every : every.filter((w) => w.group === filter);
+  const chosen = picked.map((id) => findWorkout(id, customWorkouts)).filter(Boolean);
+  const multi = chosen.length > 1;
+
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < LETTERS.length ? [...p, id] : p));
 
   async function save() {
+    if (!chosen.length) return;
     setBusy(true);
     const items = Array.from({ length: repeat }, (_, i) => ({
       date: dateKey(addDays(day, i * 7)),
-      group,
-      workoutId,
+      group: chosen[0].group,
+      workoutId: chosen[0].id,
+      workoutIds: chosen.map((w) => w.id),
+      workoutNames: chosen.map((w) => w.name),
       mode: mode === 'later' ? null : mode,
       rounds: mode === 'rounds' ? rounds : null,
       minutes: mode === 'amrap' ? minutes : null,
@@ -49,26 +56,38 @@ export default function ScheduleSheet({ date, settings, onClose, onSave }) {
         </label>
 
         <fieldset className="field">
-          <legend>Muscle group</legend>
-          <div className="chips">
+          <legend>Workouts: tap one, or several to do them in order</legend>
+          <div className="chips chips--scroll" role="group" aria-label="Filter by muscle group">
+            <button type="button" className={`chip ${filter === 'all' ? 'is-on' : ''}`} onClick={() => setFilter('all')}>All</button>
             {MUSCLE_GROUPS.map((g) => (
-              <button key={g.id} type="button" className={`chip c-${g.color} ${group === g.id ? 'is-on' : ''}`} onClick={() => pickGroup(g.id)}>
+              <button key={g.id} type="button" className={`chip c-${g.color} ${filter === g.id ? 'is-on' : ''}`} onClick={() => setFilter(g.id)}>
                 {g.name}
               </button>
             ))}
           </div>
-        </fieldset>
-
-        <fieldset className="field">
-          <legend>Workout</legend>
           <div className="radio-list">
-            {workoutsFor(group).map((w) => (
-              <label key={w.id} className={`radio ${workoutId === w.id ? 'is-on' : ''}`}>
-                <input type="radio" name="workout" checked={workoutId === w.id} onChange={() => setWorkoutId(w.id)} />
-                <span>{w.name}</span>
-              </label>
-            ))}
+            {list.map((w) => {
+              const order = picked.indexOf(w.id);
+              const g = getGroup(w.group);
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  className={`sched-pick c-${g.color} ${order >= 0 ? 'is-on' : ''}`}
+                  onClick={() => toggle(w.id)}
+                  aria-pressed={order >= 0}
+                >
+                  <span className="pick-badge pick-badge--sm" aria-hidden="true">{order >= 0 ? LETTERS[order] : ''}</span>
+                  <span>{w.name}{w.custom ? <span className="muted tiny"> (yours)</span> : null}</span>
+                </button>
+              );
+            })}
           </div>
+          {chosen.length > 0 && (
+            <p className="tiny sched-chosen">
+              {chosen.map((w, i) => `${LETTERS[i]}: ${w.name}`).join(', then ')}
+            </p>
+          )}
         </fieldset>
 
         <fieldset className="field">
@@ -78,7 +97,7 @@ export default function ScheduleSheet({ date, settings, onClose, onSave }) {
               <button key={id} type="button" className={mode === id ? 'is-on' : ''} onClick={() => setMode(id)}>{label}</button>
             ))}
           </div>
-          {mode === 'rounds' && <Stepper value={rounds} min={1} max={10} onChange={setRounds} unit="rounds" />}
+          {mode === 'rounds' && <Stepper value={rounds} min={1} max={10} onChange={setRounds} unit={multi ? 'rounds of each' : 'rounds'} />}
           {mode === 'amrap' && <Stepper value={minutes} min={5} max={90} onChange={setMinutes} unit="minutes" />}
         </fieldset>
 
@@ -98,8 +117,8 @@ export default function ScheduleSheet({ date, settings, onClose, onSave }) {
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. after work" maxLength={80} />
         </label>
 
-        <button className="btn btn--primary btn--block" disabled={busy} onClick={save}>
-          {repeat > 1 ? `Schedule ${repeat} workouts` : 'Schedule workout'}
+        <button className="btn btn--primary btn--block" disabled={busy || !chosen.length} onClick={save}>
+          {!chosen.length ? 'Pick a workout' : repeat > 1 ? `Schedule ${repeat} workouts` : 'Schedule workout'}
         </button>
       </div>
     </div>

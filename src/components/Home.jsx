@@ -1,6 +1,6 @@
 import { addDays, dateKey, startOfWeek, WEEKDAYS, prettyDate, isSameWeek } from '../lib/dates';
 import { planInfo, WEEKLY_GOAL } from '../data/plan';
-import { getWorkout, getGroup } from '../data/workouts';
+import { getGroup, scheduledName } from '../data/workouts';
 
 function greeting() {
   const h = new Date().getHours();
@@ -71,7 +71,7 @@ export default function Home({ user, data, weekCount, onStart, onStartScheduled,
       {todays.length > 0 && (
         <section className="stack-sm">
           <h2 className="h3">On today's schedule</h2>
-          {todays.map((s) => <ScheduledRow key={s.id} item={s} onStart={() => onStartScheduled(s)} highlight />)}
+          {todays.map((s) => <ScheduledRow key={s.id} item={s} customWorkouts={data.customWorkouts} onStart={() => onStartScheduled(s)} highlight />)}
         </section>
       )}
 
@@ -102,7 +102,7 @@ export default function Home({ user, data, weekCount, onStart, onStartScheduled,
             Nothing scheduled yet. Plan your next workout so it's waiting for you.
           </button>
         ) : (
-          upcoming.map((s) => <ScheduledRow key={s.id} item={s} onStart={() => onStartScheduled(s)} />)
+          upcoming.map((s) => <ScheduledRow key={s.id} item={s} customWorkouts={data.customWorkouts} onStart={() => onStartScheduled(s)} />)
         )}
         {upcoming.length > 0 && <button className="link" onClick={onOpenCalendar}>See the calendar</button>}
       </section>
@@ -110,14 +110,13 @@ export default function Home({ user, data, weekCount, onStart, onStartScheduled,
   );
 }
 
-export function ScheduledRow({ item, onStart, highlight, onRemove, missed }) {
-  const w = getWorkout(item.workoutId);
-  const g = getGroup(item.group || w?.group);
+export function ScheduledRow({ item, onStart, highlight, onRemove, missed, customWorkouts = [] }) {
+  const g = getGroup(item.group);
   return (
     <div className={`sched-row ${highlight ? 'is-highlight' : ''} ${missed ? 'is-missed' : ''}`}>
       <span className={`chip-dot c-${g.color}`} aria-hidden="true" />
       <div className="sched-body">
-        <strong>{w ? w.name : g.name}</strong>
+        <strong>{scheduledName(item, customWorkouts)}</strong>
         <span className="tiny muted">
           {prettyDate(item.date, { weekday: 'short', month: 'short', day: 'numeric' })}
           {item.mode === 'amrap' ? `, AMRAP ${item.minutes} min` : item.rounds ? `, ${item.rounds} rounds` : ''}

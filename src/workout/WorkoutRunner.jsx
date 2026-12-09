@@ -12,6 +12,7 @@ import WeightPicker from './WeightPicker';
 import HowToSheet from './HowToSheet';
 import RepTarget from './RepTarget';
 import { LETTERS } from './WorkoutSetup';
+import { fmtNum, fmtWeight, fromUnit, toUnit, unitOf } from '../lib/units';
 
 const ACTIVE_KEY = 'hwt-active-workout-v2';
 
@@ -49,6 +50,7 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   const totalRounds = cfg.rounds || 0;
   const amrapSec = (cfg.minutes || 0) * 60;
   const restTarget = settings.restTarget || 60;
+  const unit = unitOf(settings);
 
   // Rounds mode: one segment per workout, each done `rounds` times.
   // AMRAP: a single segment that runs every picked workout back to back.
@@ -92,8 +94,8 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   useEffect(() => {
     if (!ex) return;
     const thisSession = (s.log[logKey] || []).filter((w) => w !== null && w !== undefined && w !== '');
-    if (thisSession.length) setDraft(String(thisSession[thisSession.length - 1]));
-    else if (weights[ex.id]?.last !== undefined) setDraft(String(weights[ex.id].last));
+    if (thisSession.length) setDraft(fmtNum(toUnit(thisSession[thisSession.length - 1], unit)));
+    else if (weights[ex.id]?.last !== undefined) setDraft(fmtNum(toUnit(weights[ex.id].last, unit)));
     else setDraft('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.index, s.round, s.seg, logKey]);
@@ -140,9 +142,9 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
 
   function recordWeight(state) {
     if (!ex?.weighted) return state.log;
-    const val = draft === '' ? null : Number(draft);
+    const val = fromUnit(draft, unit);
     const arr = [...(state.log[logKey] || [])];
-    arr[state.round - 1] = Number.isNaN(val) ? null : val;
+    arr[state.round - 1] = val;
     return { ...state.log, [logKey]: arr };
   }
 
@@ -274,7 +276,7 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
                     <li key={id}>
                       <span>{e.name}</span>
                       <span className="muted">
-                        {e.reps}{w !== undefined && `, last ${w ? `${w} lb` : 'bodyweight'}`}
+                        {e.reps}{w !== undefined && `, last ${w ? fmtWeight(w, unit) : 'bodyweight'}`}
                       </span>
                     </li>
                   );
@@ -498,6 +500,7 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
             earlier={(s.log[logKey] || []).slice(0, s.round - 1)}
             suggest={ex.suggest}
             optional={ex.optional}
+            unit={unit}
           />
         )}
       </div>

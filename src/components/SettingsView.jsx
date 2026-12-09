@@ -31,6 +31,15 @@ export default function SettingsView({ user, settings, onSave, onSignOut }) {
       </section>
 
       <section className="set-group">
+        <h2 className="h3">Weight units</h2>
+        <div className="seg seg--two" role="group" aria-label="Weight units">
+          <button className={settings.unit !== 'kg' ? 'is-on' : ''} onClick={() => onSave({ unit: 'lb' })} aria-pressed={settings.unit !== 'kg'}>Pounds (lb)</button>
+          <button className={settings.unit === 'kg' ? 'is-on' : ''} onClick={() => onSave({ unit: 'kg' })} aria-pressed={settings.unit === 'kg'}>Kilograms (kg)</button>
+        </div>
+        <p className="tiny muted">Switching converts every saved weight, so nothing is lost.</p>
+      </section>
+
+      <section className="set-group">
         <h2 className="h3">Rest between rounds</h2>
         <p className="tiny muted">The rest ring fills up and beeps when you hit this target.</p>
         <div className="chips">

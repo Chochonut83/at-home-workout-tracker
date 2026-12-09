@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import { dateKey, prettyDate, WEEKDAYS, formatDuration } from '../lib/dates';
 import { getGroup } from '../data/workouts';
 import { ScheduledRow } from './Home';
+import { fmtNum, toUnit, unitOf } from '../lib/units';
 
-export default function CalendarView({ data, onSchedule, onStartScheduled, onDeleteScheduled, onDeleteSession }) {
+export default function CalendarView({ data, customWorkouts = [], onSchedule, onStartScheduled, onDeleteScheduled, onDeleteSession }) {
   const today = dateKey();
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [selected, setSelected] = useState(today);
@@ -90,12 +91,13 @@ export default function CalendarView({ data, onSchedule, onStartScheduled, onDel
           <p className="muted">{selected < today ? 'Rest day.' : 'Nothing planned. Tap Schedule to add a workout.'}</p>
         )}
 
-        {day.done.map((s) => <SessionCard key={s.id} s={s} onDelete={() => onDeleteSession(s.id)} />)}
+        {day.done.map((s) => <SessionCard key={s.id} s={s} unit={unitOf(data.settings)} onDelete={() => onDeleteSession(s.id)} />)}
 
         {day.planned.map((s) => (
           <ScheduledRow
             key={s.id}
             item={s}
+            customWorkouts={customWorkouts}
             missed={s.date < today}
             onStart={s.date <= today ? () => onStartScheduled(s) : undefined}
             onRemove={() => onDeleteScheduled(s.id)}
@@ -106,7 +108,7 @@ export default function CalendarView({ data, onSchedule, onStartScheduled, onDel
   );
 }
 
-function SessionCard({ s, onDelete }) {
+function SessionCard({ s, onDelete, unit }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const g = getGroup(s.group);
@@ -132,7 +134,7 @@ function SessionCard({ s, onDelete }) {
               {weighted.map((e) => (
                 <li key={e.id}>
                   <span>{e.name}</span>
-                  <span className="muted">{e.weights.map((w) => (w === null ? '–' : w === 0 ? 'BW' : w)).join(' / ')} lb</span>
+                  <span className="muted">{e.weights.map((w) => (w === null ? '–' : w === 0 ? 'BW' : fmtNum(toUnit(w, unit)))).join(' / ')} {unit}</span>
                 </li>
               ))}
             </ul>
