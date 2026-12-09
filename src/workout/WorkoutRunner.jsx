@@ -6,16 +6,20 @@ import { dateKey, formatClock } from '../lib/dates';
 import { cue, keepAwake, unlockAudio } from '../lib/feedback';
 import useNow from '../lib/useNow';
 import TimerRing from '../components/TimerRing';
+import ExerciseFigure from '../components/ExerciseFigure';
 import GuidedRoutine from './GuidedRoutine';
 import WeightPicker from './WeightPicker';
+import HowToSheet from './HowToSheet';
+import RepTarget from './RepTarget';
+import { LETTERS } from './WorkoutSetup';
 
-const ACTIVE_KEY = 'hwt-active-workout';
+const ACTIVE_KEY = 'hwt-active-workout-v2';
 
 export function loadActiveWorkout() {
   try {
     const v = JSON.parse(localStorage.getItem(ACTIVE_KEY));
     // Ignore anything older than 6 hours.
-    if (v && Date.now() - v.savedAt < 6 * 3600 * 1000 && v.state.phase !== 'ready') return v;
+    if (v && v.config?.blocks && Date.now() - v.savedAt < 6 * 3600 * 1000 && v.state.phase !== 'ready') return v;
   } catch { /* ignore */ }
   return null;
 }
@@ -24,30 +28,40 @@ export function clearActiveWorkout() {
 }
 
 const INITIAL = {
-  phase: 'ready',        // ready | warmup | countdown | exercise | rest | timeup
+  phase: 'ready',        // ready | warmup | countdown | exercise | rest | timeup | finishing
   countdownEndsAt: null,
   startedAt: null,
   pausedAt: null,
+  seg: 0,                // which workout (rounds mode); always 0 in AMRAP
   round: 1,
   index: 0,
-  completedRounds: 0,
+  done: [],              // full rounds finished, per segment
+  switching: false,      // resting before the next workout starts
   restStartedAt: null,
   exTimerEndsAt: null,
-  log: {},               // { exerciseId: [weight per round] }
+  log: {},               // { "<block>:<exerciseId>": [weight per round] }
 };
 
 export default function WorkoutRunner({ config, weights, settings, onFinish, onQuit }) {
   const { resumeState, ...cfg } = config;
-  const exercises = useMemo(() => cfg.exercises.map(getExercise), [cfg.exercises]);
-  const group = getGroup(cfg.group);
   const isAmrap = cfg.mode === 'amrap';
+  const multi = cfg.blocks.length > 1;
   const totalRounds = cfg.rounds || 0;
   const amrapSec = (cfg.minutes || 0) * 60;
   const restTarget = settings.restTarget || 60;
 
+  // Rounds mode: one segment per workout, each done `rounds` times.
+  // AMRAP: a single segment that runs every picked workout back to back.
+  const segments = useMemo(() => {
+    const items = (b, bi) => b.exercises.map((id) => ({ ex: getExercise(id), block: bi }));
+    if (isAmrap) return [{ items: cfg.blocks.flatMap(items) }];
+    return cfg.blocks.map((b, bi) => ({ items: items(b, bi) }));
+  }, [cfg.blocks, isAmrap]);
+
   const [s, setS] = useState(resumeState || INITIAL);
   const [draft, setDraft] = useState('');
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [howTo, setHowTo] = useState(null);
   const beeped = useRef({});
 
   const ticking = ['countdown', 'exercise', 'rest'].includes(s.phase) && !s.pausedAt;
@@ -56,11 +70,15 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   const elapsed = s.startedAt ? (clockNow - s.startedAt) / 1000 : 0;
   const amrapLeft = Math.max(0, amrapSec - elapsed);
 
-  const ex = exercises[s.index];
-  const lastInRound = s.index === exercises.length - 1;
+  const seg = segments[s.seg];
+  const item = seg.items[s.index];
+  const ex = item?.ex;
+  const block = cfg.blocks[item?.block ?? 0];
+  const logKey = item ? `${item.block}:${ex.id}` : '';
+  const lastInRound = s.index === seg.items.length - 1;
   const lastRound = !isAmrap && s.round >= totalRounds;
+  const lastSeg = s.seg === segments.length - 1;
 
-  // Persist so a reload or a locked phone doesn't lose the workout.
   useEffect(() => {
     try {
       localStorage.setItem(ACTIVE_KEY, JSON.stringify({ config: cfg, state: s, savedAt: Date.now() }));
@@ -73,14 +91,13 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   // Fill the weight box with what she used earlier this workout, or last time.
   useEffect(() => {
     if (!ex) return;
-    const thisSession = (s.log[ex.id] || []).filter((w) => w !== null && w !== undefined && w !== '');
+    const thisSession = (s.log[logKey] || []).filter((w) => w !== null && w !== undefined && w !== '');
     if (thisSession.length) setDraft(String(thisSession[thisSession.length - 1]));
     else if (weights[ex.id]?.last !== undefined) setDraft(String(weights[ex.id].last));
     else setDraft('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.index, s.round, ex?.id]);
+  }, [s.index, s.round, s.seg, logKey]);
 
-  // Clock-driven events: countdown beeps, AMRAP end, rest target, exercise timers.
   useEffect(() => {
     if (!ticking) return;
     const once = (key, fn) => { if (!beeped.current[key]) { beeped.current[key] = true; fn(); } };
@@ -99,17 +116,17 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
       if (left <= 3 && left > 0) once(`am${left}`, cue.tick);
       if (amrapLeft <= 0) {
         cue.timeUp();
-        setS((p) => ({ ...p, phase: 'timeup', pausedAt: null, finalElapsed: amrapSec }));
+        setS((p) => ({ ...p, phase: 'timeup', pausedAt: null }));
         return;
       }
     }
     if (s.phase === 'rest' && s.restStartedAt && (now - s.restStartedAt) / 1000 >= restTarget) {
-      once(`rest${s.round}`, cue.done);
+      once(`rest${s.seg}-${s.round}`, cue.done);
     }
     if (s.phase === 'exercise' && s.exTimerEndsAt) {
       const left = Math.ceil((s.exTimerEndsAt - now) / 1000);
-      if (left <= 3 && left > 0) once(`ex${s.round}-${s.index}-${left}`, cue.tick);
-      if (left <= 0) once(`ex${s.round}-${s.index}-done`, cue.done);
+      if (left <= 3 && left > 0) once(`ex${s.seg}-${s.round}-${s.index}-${left}`, cue.tick);
+      if (left <= 0) once(`ex${s.seg}-${s.round}-${s.index}-done`, cue.done);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [now]);
@@ -124,17 +141,27 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   function recordWeight(state) {
     if (!ex?.weighted) return state.log;
     const val = draft === '' ? null : Number(draft);
-    const arr = [...(state.log[ex.id] || [])];
+    const arr = [...(state.log[logKey] || [])];
     arr[state.round - 1] = Number.isNaN(val) ? null : val;
-    return { ...state.log, [ex.id]: arr };
+    return { ...state.log, [logKey]: arr };
+  }
+
+  function markDone(p) {
+    const done = [...p.done];
+    done[p.seg] = p.round;
+    return done;
   }
 
   function next() {
     setS((p) => {
       const log = recordWeight(p);
       if (!lastInRound) return { ...p, log, index: p.index + 1, exTimerEndsAt: null };
-      if (lastRound) return { ...p, log, completedRounds: p.round, phase: 'finishing' };
-      return { ...p, log, completedRounds: p.round, phase: 'rest', restStartedAt: Date.now(), exTimerEndsAt: null };
+      const done = markDone(p);
+      if (lastRound && lastSeg) return { ...p, log, done, phase: 'finishing' };
+      return {
+        ...p, log, done, phase: 'rest', restStartedAt: Date.now(), exTimerEndsAt: null,
+        switching: lastRound && !lastSeg,
+      };
     });
   }
 
@@ -144,7 +171,9 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
 
   function nextRound() {
     unlockAudio();
-    setS((p) => ({ ...p, phase: 'exercise', round: p.round + 1, index: 0, restStartedAt: null }));
+    setS((p) => (p.switching
+      ? { ...p, phase: 'exercise', seg: p.seg + 1, round: 1, index: 0, restStartedAt: null, switching: false }
+      : { ...p, phase: 'exercise', round: p.round + 1, index: 0, restStartedAt: null }));
   }
 
   function togglePause() {
@@ -167,29 +196,35 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   }
 
   function buildResult(state, durationSec) {
-    const partial = state.phase === 'exercise' || state.phase === 'timeup' ? state.index : 0;
+    const inProgress = state.phase === 'exercise' || state.phase === 'timeup';
+    const roundsCompleted = state.done.reduce((n, r) => n + (r || 0), 0);
     return {
       date: dateKey(),
       finishedAt: new Date().toISOString(),
-      workoutId: cfg.workoutId,
+      workoutId: cfg.blocks[0].workoutId,
+      workoutIds: cfg.blocks.map((b) => b.workoutId),
       workoutName: cfg.workoutName,
       group: cfg.group,
       mode: cfg.mode,
-      roundsPlanned: cfg.rounds || null,
+      roundsPlanned: isAmrap ? null : totalRounds * cfg.blocks.length,
+      roundsEach: isAmrap ? null : totalRounds,
       minutes: cfg.minutes || null,
-      roundsCompleted: state.completedRounds,
-      extraExercises: state.phase === 'finishing' ? 0 : partial,
+      roundsCompleted,
+      extraExercises: inProgress ? state.index : 0,
       durationSec: Math.round(durationSec),
-      exercises: exercises.map((e) => ({
-        id: e.id,
-        name: e.name,
-        weights: (state.log[e.id] || []).map((w) => (w === undefined ? null : w)),
+      exercises: cfg.blocks.flatMap((b, bi) => b.exercises.map((id) => {
+        const e = getExercise(id);
+        return {
+          id,
+          name: e.name,
+          workout: b.name,
+          weights: (state.log[`${bi}:${id}`] || []).map((w) => (w === undefined ? null : w)),
+        };
       })),
       scheduledId: cfg.scheduledId || null,
     };
   }
 
-  // Finish as soon as the last exercise of the last round is done.
   useEffect(() => {
     if (s.phase === 'finishing') onFinish(buildResult(s, elapsed));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,31 +236,52 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
     onFinish(buildResult({ ...s, log }, s.phase === 'timeup' ? amrapSec : dur));
   }
 
+  const letterChip = (bi) => {
+    const b = cfg.blocks[bi];
+    const g = getGroup(b.group);
+    return (
+      <span className="block-chip">
+        <span className={`letter c-${g.color}`}>{LETTERS[bi]}</span>
+        <span className={`c-${g.color}`}>{b.name}</span>
+      </span>
+    );
+  };
+
   // ---------------------------------------------------------------- views
   if (s.phase === 'ready') {
     return (
       <div className="run run--ready">
         <header className="run-top">
           <button className="btn btn--icon" onClick={onQuit} aria-label="Close">✕</button>
-          <span className="run-top-title">{group.name}</span>
+          <span className="run-top-title">{multi ? `${cfg.blocks.length} workouts` : getGroup(cfg.group).name}</span>
           <span />
         </header>
         <div className="ready-body">
-          <h1 className="display huge">{cfg.workoutName}</h1>
+          <h1 className="display huge">{multi ? "Today's combo" : cfg.workoutName}</h1>
           <p className="ready-meta">
-            {isAmrap ? `AMRAP, ${cfg.minutes} minutes on the clock` : `${totalRounds} ${totalRounds === 1 ? 'round' : 'rounds'}`}
+            {isAmrap
+              ? `AMRAP, ${cfg.minutes} minutes on the clock`
+              : `${totalRounds} ${totalRounds === 1 ? 'round' : 'rounds'}${multi ? ' of each workout' : ''}`}
           </p>
-          <ol className="ready-list">
-            {exercises.map((e) => (
-              <li key={e.id}>
-                <span>{e.name}</span>
-                <span className="muted">
-                  {e.reps}
-                  {weights[e.id]?.last !== undefined && `, last ${weights[e.id].last ? `${weights[e.id].last} lb` : 'bodyweight'}`}
-                </span>
-              </li>
-            ))}
-          </ol>
+          {cfg.blocks.map((b, bi) => (
+            <div key={b.workoutId + bi} className="ready-block">
+              {multi && letterChip(bi)}
+              <ol className="ready-list">
+                {b.exercises.map((id) => {
+                  const e = getExercise(id);
+                  const w = weights[id]?.last;
+                  return (
+                    <li key={id}>
+                      <span>{e.name}</span>
+                      <span className="muted">
+                        {e.reps}{w !== undefined && `, last ${w ? `${w} lb` : 'bodyweight'}`}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          ))}
         </div>
         <div className="run-foot run-foot--two">
           <button className="btn btn--soft btn--xl" onClick={() => { unlockAudio(); setS((p) => ({ ...p, phase: 'warmup' })); }}>
@@ -257,7 +313,7 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
         <div className="run-center">
           <p className="kicker c-sun">Get ready</p>
           <div className="countdown-num" key={left} aria-live="assertive">{left || 'Go!'}</div>
-          <p className="muted">First up: {exercises[0].name}</p>
+          <p className="muted">First up: {segments[0].items[0].ex.name}</p>
         </div>
       </div>
     );
@@ -276,19 +332,6 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
         </button>
       ) : <span />}
     </header>
-  );
-
-  const amrapRing = (size) => (
-    <TimerRing
-      pct={amrapLeft / amrapSec}
-      size={size}
-      stroke={size > 150 ? 14 : 10}
-      tone={amrapLeft <= 60 ? 'coral' : 'grad'}
-      label={`${formatClock(amrapLeft)} left`}
-    >
-      <span className={size > 150 ? 'ring-big' : 'ring-mid'}>{formatClock(amrapLeft)}</span>
-      <span className="ring-small">left</span>
-    </TimerRing>
   );
 
   const endDialog = confirmEnd && (
@@ -313,6 +356,7 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   );
 
   if (s.phase === 'timeup') {
+    const rounds = s.done[0] || 0;
     return (
       <div className="run run--timeup">
         {topBar}
@@ -320,7 +364,7 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
           <p className="kicker c-coral">Time!</p>
           <h1 className="display huge">That's a wrap</h1>
           <p className="big-stat">
-            {s.completedRounds} {s.completedRounds === 1 ? 'round' : 'rounds'}
+            {rounds} {rounds === 1 ? 'round' : 'rounds'}
             {s.index > 0 && ` + ${s.index} ${s.index === 1 ? 'exercise' : 'exercises'}`}
           </p>
           <p className="muted">in {cfg.minutes} minutes</p>
@@ -335,23 +379,38 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   if (s.phase === 'rest') {
     const rest = (clockNow - s.restStartedAt) / 1000;
     const over = rest >= restTarget;
+    const nextSeg = s.switching ? segments[s.seg + 1] : seg;
+    const firstNext = nextSeg.items[0];
+    const nextBlock = cfg.blocks[firstNext.block];
     return (
       <div className={`run run--rest ${over ? 'is-over' : ''}`}>
         {topBar}
         <div className="run-center">
           <p className="kicker c-aqua">
-            Round {s.round}{isAmrap ? '' : ` of ${totalRounds}`} done
+            {s.switching
+              ? `${cfg.blocks[s.seg].name} done!`
+              : `Round ${s.round}${isAmrap ? '' : ` of ${totalRounds}`} done`}
           </p>
           <h1 className="display huge">Rest</h1>
-          <TimerRing pct={rest / restTarget} size={230} tone={over ? 'coral' : 'aqua'} label={`Resting ${formatClock(rest)}`}>
+          <TimerRing pct={rest / restTarget} size={210} tone={over ? 'coral' : 'aqua'} label={`Resting ${formatClock(rest)}`}>
             <span className="ring-big">{formatClock(rest)}</span>
             <span className="ring-small">{over ? 'Ready when you are' : `aim for ${restTarget}s`}</span>
           </TimerRing>
           {isAmrap && <p className="amrap-inline">{formatClock(amrapLeft)} left on the clock</p>}
-          <p className="muted">Round {s.round + 1} starts with {exercises[0].name}</p>
+          {s.switching ? (
+            <div className="up-next-card">
+              <p className="tiny muted">Up next</p>
+              {letterChip(s.seg + 1)}
+              <p><strong>{firstNext.ex.name}</strong> <span className="muted">{firstNext.ex.reps}</span></p>
+            </div>
+          ) : (
+            <p className="muted">Round {s.round + 1} starts with {firstNext.ex.name}</p>
+          )}
         </div>
         <div className="run-foot">
-          <button className="btn btn--primary btn--block btn--xl" onClick={nextRound}>Next round</button>
+          <button className={`btn btn--block btn--xl ${s.switching ? 'btn--rest' : 'btn--primary'}`} onClick={nextRound}>
+            {s.switching ? `Start ${nextBlock.name}` : 'Next round'}
+          </button>
         </div>
         {pausedOverlay}
         {endDialog}
@@ -362,34 +421,58 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
   // exercise phase
   const timerLeft = s.exTimerEndsAt ? Math.max(0, Math.ceil((s.exTimerEndsAt - clockNow) / 1000)) : null;
   const last = weights[ex.id];
-  const nextEx = exercises[s.index + 1];
-  const primaryLabel = !lastInRound ? 'Next exercise' : lastRound ? 'Finish workout' : 'Rest';
+  const nextItem = seg.items[s.index + 1];
+  const primaryLabel = !lastInRound
+    ? 'Next exercise'
+    : lastRound && lastSeg
+      ? 'Finish workout'
+      : lastRound
+        ? `Finish ${block.name}`
+        : 'Rest';
+  const groupColor = getGroup(block.group).color;
 
   return (
-    <div className={`run run--go c-${group.color}-bg`}>
+    <div className={`run run--go c-${groupColor}-bg`}>
       {topBar}
 
       <div className="run-status">
-        {isAmrap ? (
-          <div className="amrap-head">
-            {amrapRing(118)}
-            <div>
-              <p className="round-label">Round {s.round}</p>
-              <p className="tiny muted">{s.completedRounds} done so far</p>
-            </div>
+        <div className="status-row">
+          {isAmrap && (
+            <TimerRing pct={amrapLeft / amrapSec} size={92} stroke={9} tone={amrapLeft <= 60 ? 'coral' : 'grad'} label={`${formatClock(amrapLeft)} left`}>
+              <span className="ring-mid ring-mid--sm">{formatClock(amrapLeft)}</span>
+              <span className="ring-small">left</span>
+            </TimerRing>
+          )}
+          <div className="status-text">
+            <p className="round-label">
+              Round {s.round}{!isAmrap && <span className="muted"> of {totalRounds}</span>}
+            </p>
+            <p className="tiny muted">
+              Exercise {s.index + 1} of {seg.items.length}
+              {isAmrap && `, ${s.done[0] || 0} rounds done`}
+            </p>
           </div>
-        ) : (
-          <p className="round-label">Round {s.round} <span className="muted">of {totalRounds}</span></p>
-        )}
-        <ol className="seg-progress" aria-label={`Exercise ${s.index + 1} of ${exercises.length}`}>
-          {exercises.map((e, i) => <li key={e.id} className={i < s.index ? 'is-done' : i === s.index ? 'is-now' : ''} />)}
+        </div>
+        <ol className="seg-progress" aria-label={`Exercise ${s.index + 1} of ${seg.items.length}`}>
+          {seg.items.map((it, i) => (
+            <li
+              key={`${it.block}-${it.ex.id}-${i}`}
+              className={`${i < s.index ? 'is-done' : i === s.index ? 'is-now' : ''} ${i > 0 && seg.items[i - 1].block !== it.block ? 'is-split' : ''}`}
+            />
+          ))}
         </ol>
+        {multi && letterChip(item.block)}
       </div>
 
-      <div className="ex-card" key={`${s.round}-${s.index}`}>
-        <p className="muted tiny">Exercise {s.index + 1} of {exercises.length}</p>
+      <div className="ex-card" key={`${s.seg}-${s.round}-${s.index}`}>
         <h1 className="ex-name">{ex.name}</h1>
-        <p className="ex-reps">{/^\d[\d–-]*$/.test(ex.reps) ? `${ex.reps} reps` : ex.reps}</p>
+        <div className="ex-hero">
+          <RepTarget reps={ex.reps} />
+          <div className="ex-visual">
+            <ExerciseFigure id={ex.id} size={124} label={`How to do ${ex.name}`} />
+            <button className="btn btn--small" onClick={() => setHowTo(ex)}>How to do it</button>
+          </div>
+        </div>
         <p className="ex-tip">{ex.tip}</p>
 
         {ex.seconds && (
@@ -412,7 +495,7 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
             value={draft}
             onChange={setDraft}
             last={last}
-            earlier={(s.log[ex.id] || []).slice(0, s.round - 1)}
+            earlier={(s.log[logKey] || []).slice(0, s.round - 1)}
             suggest={ex.suggest}
             optional={ex.optional}
           />
@@ -421,11 +504,12 @@ export default function WorkoutRunner({ config, weights, settings, onFinish, onQ
 
       <div className="run-foot run-foot--next">
         <button className="btn btn--ghost" onClick={prev} disabled={s.index === 0} aria-label="Previous exercise">←</button>
-        <button className={`btn btn--xl ${lastInRound ? (lastRound ? 'btn--finish' : 'btn--rest') : 'btn--primary'}`} onClick={next}>
+        <button className={`btn btn--xl ${lastInRound ? (lastRound && lastSeg ? 'btn--finish' : 'btn--rest') : 'btn--primary'}`} onClick={next}>
           {primaryLabel}
         </button>
       </div>
-      {nextEx && <p className="up-next">Up next: {nextEx.name}</p>}
+      {nextItem && <p className="up-next">Up next: {nextItem.ex.name}, {nextItem.ex.reps}</p>}
+      {howTo && <HowToSheet exercise={howTo} onClose={() => setHowTo(null)} />}
       {pausedOverlay}
       {endDialog}
     </div>

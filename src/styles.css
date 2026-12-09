@@ -415,7 +415,7 @@ p { margin: 0; }
 
 .ex-card { display: grid; gap: 10px; padding: 18px 0 8px; animation: slidein 0.28s ease-out; flex: 1; align-content: start; }
 @keyframes slidein { from { opacity: 0; transform: translateX(24px); } }
-.ex-name { font-family: var(--display); font-weight: 800; font-size: clamp(2.5rem, 12vw, 3.6rem); line-height: 0.95; margin: 0; letter-spacing: -0.01em; }
+.ex-name { font-family: var(--display); font-weight: 800; font-size: clamp(2.2rem, 10vw, 3rem); line-height: 0.95; margin: 0; letter-spacing: -0.01em; }
 .ex-reps {
   justify-self: start; font-family: var(--display); font-weight: 700; font-size: 1.55rem;
   padding: 4px 16px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: var(--c, var(--coral));
@@ -456,6 +456,77 @@ p { margin: 0; }
   position: fixed; inset: 0; z-index: 40; border: 0; display: grid; place-content: center; gap: 8px; text-align: center;
   background: rgba(15, 16, 51, 0.82); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
+
+/* ---------- picking several workouts ---------- */
+.flow-body--pick { padding-bottom: 8px; }
+.pick-card { display: flex; gap: 12px; align-items: flex-start; border: 2px solid transparent; }
+.pick-card.is-picked { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.pick-badge {
+  flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  border: 2px solid rgba(255, 255, 255, 0.25); font-family: var(--display); font-weight: 800; font-size: 1.25rem; color: var(--ink);
+}
+.pick-card.is-picked .pick-badge { background: var(--c); border-color: var(--c); }
+.pick-body { display: grid; gap: 3px; min-width: 0; }
+.pick-group { font-size: 0.8rem; font-weight: 600; color: var(--c); }
+.pick-bar {
+  position: sticky; bottom: 0; margin: 4px -18px 0; padding: 14px 18px calc(16px + var(--safe-b));
+  background: rgba(15, 16, 51, 0.94); border-top: 1px solid var(--line); display: grid; gap: 12px;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.pick-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.92rem; }
+.pick-flow { display: inline-flex; align-items: center; gap: 8px; }
+.pick-count { margin-left: auto; font-weight: 600; }
+.letter {
+  display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 999px;
+  background: var(--c); color: var(--ink); font-weight: 800; font-size: 0.9rem;
+}
+.block-chip { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.95rem; }
+.ready-block { display: grid; gap: 4px; margin-top: 6px; }
+
+/* ---------- exercise hero: reps + figure ---------- */
+.status-row { display: flex; align-items: center; gap: 14px; }
+.status-text { display: grid; gap: 2px; }
+.ring-mid--sm { font-size: 1.35rem; }
+.seg-progress li.is-split { margin-left: 10px; }
+.ex-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; }
+.rep-target {
+  display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 14px 16px; border-radius: var(--r-lg);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--c, var(--coral)) 30%, transparent), rgba(255, 93, 147, 0.12));
+  border: 1px solid color-mix(in srgb, var(--c, var(--coral)) 45%, transparent); min-width: 0;
+}
+.rep-num {
+  font-family: var(--display); font-weight: 800; line-height: 0.9; white-space: nowrap;
+  background: linear-gradient(160deg, #fff 35%, var(--sun)); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.rep-num--xl { font-size: 5.6rem; }
+.rep-num--lg { font-size: clamp(3rem, 14vw, 3.8rem); }
+.rep-num--md { font-size: 2.6rem; }
+.rep-unit { font-family: var(--display); font-weight: 700; font-size: 1.3rem; line-height: 1.05; }
+.ex-visual {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 6px 10px; border-radius: var(--r-lg);
+  background: radial-gradient(160px 120px at 50% 55%, rgba(63, 240, 210, 0.12), transparent 70%), rgba(15, 16, 51, 0.55);
+  border: 1px solid var(--line); min-width: 0;
+}
+.ex-figure { display: block; max-width: 100%; height: auto; filter: drop-shadow(0 0 6px rgba(63, 240, 210, 0.35)); }
+.up-next-card { display: grid; justify-items: center; gap: 6px; padding: 14px 18px; border-radius: var(--r-md); background: rgba(15, 16, 51, 0.55); border: 1px solid var(--line); }
+
+/* ---------- how-to sheet ---------- */
+.howto { gap: 14px; }
+.howto-figure {
+  display: flex; justify-content: center; padding: 6px 0 2px; border-radius: var(--r-lg);
+  background: radial-gradient(220px 160px at 50% 60%, rgba(63, 240, 210, 0.16), transparent 70%), rgba(15, 16, 51, 0.6);
+}
+.tag { padding: 5px 12px; border-radius: 999px; background: rgba(255, 107, 85, 0.16); color: #ff8a78; font-weight: 600; font-size: 0.85rem; }
+.howto-steps { margin: 0; padding: 0; list-style: none; counter-reset: st; display: grid; gap: 10px; }
+.howto-steps li { counter-increment: st; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; line-height: 1.35; }
+.howto-steps li::before {
+  content: counter(st); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--coral); color: var(--ink); font-weight: 700; font-size: 0.85rem;
+}
+.howto-watch { display: grid; gap: 2px; padding: 12px 14px; border-radius: var(--r-md); background: rgba(255, 198, 92, 0.1); }
+.howto-watch strong { color: var(--sun); font-size: 0.85rem; }
+.howto-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.howto-actions a { text-decoration: none; }
 
 /* ---------- sheets / dialogs ---------- */
 .sheet-backdrop {
