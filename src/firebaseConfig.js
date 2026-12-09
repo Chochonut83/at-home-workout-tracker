@@ -7,12 +7,13 @@
 // everything in the browser only.
 
 export const firebaseConfig = {
-  apiKey: 'PASTE_API_KEY',
-  authDomain: 'PASTE_PROJECT_ID.firebaseapp.com',
-  projectId: 'PASTE_PROJECT_ID',
-  storageBucket: 'PASTE_PROJECT_ID.firebasestorage.app',
-  messagingSenderId: 'PASTE_SENDER_ID',
-  appId: 'PASTE_APP_ID',
+  apiKey: "AIzaSyDdHtqPQBxjDGhOuweCnDu9zjHif3q9tPI",
+  authDomain: "home-workout-14e00.firebaseapp.com",
+  projectId: "home-workout-14e00",
+  storageBucket: "home-workout-14e00.firebasestorage.app",
+  messagingSenderId: "975679319790",
+  appId: "1:975679319790:web:be6e3675fa7bbdaa8dcdff"
+
 };
 
 export const isFirebaseConfigured = !firebaseConfig.apiKey.startsWith('PASTE');
